@@ -1,14 +1,14 @@
 ---
-title: "💓 Heart AI — Deep Learning for ECG SHA Detection"
-emoji: "🫀"
-colorFrom: "red"
-colorTo: "pink"
-sdk: "gradio"
-sdk_version: "3.50.2"
-app_file: "app.py"
+title: 💓 Heart AI — Deep Learning for ECG SHA Detection
+emoji: 🫀
+colorFrom: red
+colorTo: pink
+sdk: gradio
+sdk_version: 4.44.1
+app_file: app.py
 pinned: true
-license: "mit"
-python_version: "3.10"
+license: mit
+python_version: '3.10'
 ---
 
 
@@ -58,4 +58,3 @@ A portfolio showcase of applied deep learning, biomedical signal processing, and
 ## 🫀 Acknowledgments
 Inspired by the PTB-XL dataset and the FastAI deep learning framework.  
 Special thanks to the open-source community for enabling accessible AI research.
-
