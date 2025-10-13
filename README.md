@@ -4,10 +4,11 @@ emoji: "🫀"
 colorFrom: "red"
 colorTo: "pink"
 sdk: "gradio"
-sdk_version: "5.2.0"
+sdk_version: "3.50.2"
 app_file: "app.py"
 pinned: true
 license: "mit"
+python_version: "3.10"
 ---
 
 
