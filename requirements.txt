@@ -1,7 +1,7 @@
 torch>=2.0.0
 torchvision
 fastai>=2.7.14
-gradio>=4.0
+gradio==4.44.1
 numpy
 pandas
 plotly
