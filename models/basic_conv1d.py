@@ -12,6 +12,24 @@ from typing import Optional, Collection
 ##############################################################################################################################################
 # utility functions
 
+def listify(p=None, q=None):
+    "Make `p` listy and the same length as `q`."
+    if p is None:
+        p = []
+    elif isinstance(p, str):
+        p = [p]
+    elif not isinstance(p, list):
+        p = [p]
+    n = len(p)
+    if q is None:
+        return p
+    qn = len(q) if isinstance(q, (list, tuple)) else 1
+    if n == 1:
+        p = p * qn
+    assert len(p) == qn, f'List length mismatch: {len(p)} vs {qn}'
+    return p
+
+
 
 def _conv1d(in_planes,out_planes,kernel_size=3, stride=1, dilation=1, act="relu", bn=True, drop_p=0):
     lst=[]
