@@ -74,8 +74,6 @@ N = signals.shape[0]
 # -------------------------------
 # SHAP Utilities
 # -------------------------------
-@lru_cache(maxsize=1)
-
 lead_regions = {
     1: "lateral", 2: "inferior", 3: "inferior",
     4: "anterior", 5: "anterior", 6: "anterior",
@@ -83,6 +81,7 @@ lead_regions = {
     10: "augmented limb", 11: "augmented limb", 12: "augmented limb"
 }
 
+@lru_cache(maxsize=1)
 def _background_tensors(k: int = 3):
     """Small cached background for SHAP (optimized for CPU)."""
     k = min(k, max(1, N))
