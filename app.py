@@ -135,6 +135,8 @@ def _make_fig(x, y, title, highlights=None):
         height=300,
         yaxis=dict(range=[ymin, ymax], autorange=True)
     )
+    fig.update_yaxes(showgrid=True, zeroline=True)
+
     return fig
 
 
@@ -173,6 +175,11 @@ def explain_all_leads(index, top_n):
     meta   = torch.tensor(metadata[index], dtype=torch.float32).unsqueeze(0).to(device)
     true_label = int(labels[index])
 
+    # --- Fix possible wrong orientation (Hugging Face bug sometimes flips axes) ---
+    if signal.shape[-2] != 12:
+        print("⚠️ Fixing signal orientation for plotting")
+        signal = signal.permute(0, 2, 1)
+
     # Debug print to verify signal data
     print(f"🩺 DEBUG Patient {index}: signal shape {signal.shape}, "
           f"min={signal.min().item():.3f}, max={signal.max().item():.3f}")
@@ -205,7 +212,7 @@ def explain_all_leads(index, top_n):
     std  = np.where(std < 1e-8, 1.0, std)  # avoid divide-by-0 -> NaNs
     ecg_vis = (ecg_np - mean) / std
     ecg_vis = np.nan_to_num(ecg_vis, nan=0.0, posinf=0.0, neginf=0.0)
-    ecg_vis *= 2.5  # visual amplification
+    ecg_vis *= 8.0  # <<< amplify signal visibility
 
     print("Lead 1 raw min/max:", float(ecg_np[0].min()), float(ecg_np[0].max()))
     print("Lead 1 vis first 12:", ecg_vis[0, :12])
@@ -229,7 +236,7 @@ def explain_all_leads(index, top_n):
 
     if show_shap and top_leads_idx:
         top_leads = [f"Lead {l+1}" for l in top_leads_idx]
-        regions = sorted({lead_regions[l+1] for l in top_leads_idx})
+        regions = sorted({lead_regions[l+1] for l in top_leads_idx])
         report += f"\nSHAP applied to top {len(top_leads_idx)} leads: {', '.join(top_leads)}."
         report += f"\nAffected regions: {', '.join(regions)}."
     else:
