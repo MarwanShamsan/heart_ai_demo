@@ -4,7 +4,8 @@ import torch.nn.functional as F
 import math
 
 from fastai.layers import *
-from fastai.core import *
+from fastai.torch_core import *
+
 
 ##############################################################################################################################################
 # utility functions
