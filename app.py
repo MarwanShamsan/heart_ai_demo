@@ -114,7 +114,7 @@ def explain_all_leads(index, top_n):
         return "Invalid", "N/A", f"Index must be 0–{N-1}; Top-N 1–5.", *empty
 
     # Build tensors
-    signal = torch.tensor(signals[index], dtype=torch.float32).unsqueeze(0).permute(0, 2, 1).to(device)
+    signal = torch.tensor(signals[index], dtype=torch.float32).unsqueeze(0).to(device)
     meta   = torch.tensor(metadata[index], dtype=torch.float32).unsqueeze(0).to(device)
     true_label = int(labels[index])
 
@@ -149,7 +149,7 @@ def explain_all_leads(index, top_n):
 
     # Build figures for all 12 leads
     figs = []
-    ecg_np = signal[0].detach().cpu().numpy()  # [12, T]
+    ecg_np = signal[0].cpu().numpy().T  # make sure it's [12, T]
     T = ecg_np.shape[1]
     x = np.arange(T)
     for l in range(12):
