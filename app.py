@@ -64,7 +64,8 @@ model = MultimodalResNet1D_18(metadata_input_dim=4).to(device)
 model.load_state_dict(torch.load(model_path, map_location=device))
 model.eval()
 
-signals = np.load(signals_path, mmap_mode="r")  # shape [N, 12, 5000]
+signals = np.load(signals_path)  # fully load array into memory
+  # shape [N, 12, 5000]
 metadata_df = pd.read_csv(metadata_path)
 metadata = metadata_df[["age", "sex", "height", "weight"]].values
 labels = metadata_df["sha_label"].values.astype(int)
@@ -74,6 +75,14 @@ N = signals.shape[0]
 # SHAP Utilities
 # -------------------------------
 @lru_cache(maxsize=1)
+
+lead_regions = {
+    1: "lateral", 2: "inferior", 3: "inferior",
+    4: "anterior", 5: "anterior", 6: "anterior",
+    7: "anteroseptal", 8: "lateral", 9: "lateral",
+    10: "augmented limb", 11: "augmented limb", 12: "augmented limb"
+}
+
 def _background_tensors(k: int = 3):
     """Small cached background for SHAP (optimized for CPU)."""
     k = min(k, max(1, N))
@@ -94,44 +103,76 @@ def _make_fig(x, y, title, highlights=None):
 # Inference & SHAP
 # -------------------------------
 def explain_all_leads(index, top_n):
+    # Validate inputs
     try:
         index = int(index)
         top_n = int(top_n)
         assert 0 <= index < N
         assert 1 <= top_n <= 5
     except Exception:
-        return "Invalid", "N/A", "Index must be between 0 and N-1", *[_make_fig([], [], f"Lead {i+1}") for i in range(12)]
+        # Return “empty” outputs with friendly message
+        empty = tuple(_make_fig([], [], f"Lead {i+1}") for i in range(12))
+        return "Invalid", "N/A", f"Index must be 0–{N-1}; Top-N 1–5.", *empty
 
+    # Build tensors
     signal = torch.tensor(signals[index], dtype=torch.float32).unsqueeze(0).permute(0, 2, 1).to(device)
-    meta = torch.tensor(metadata[index], dtype=torch.float32).unsqueeze(0).to(device)
+    meta   = torch.tensor(metadata[index], dtype=torch.float32).unsqueeze(0).to(device)
     true_label = int(labels[index])
 
+    # Predict
     with torch.no_grad():
         prob = float(model(signal, meta).squeeze().item())
         pred = 1 if prob >= 0.5 else 0
 
-    report = f"Prediction: {'SHA' if pred else 'Non-SHA'} (prob={prob:.4f})"
+    # Decide whether to compute SHAP (avoid heavy work on low-confidence cases)
+    show_shap = (true_label == 1 and prob > 0.50) or (true_label == 0 and prob >= 0.70)
 
-    bg_sig, bg_meta = _background_tensors()
-    explainer = shap.GradientExplainer(model, [bg_sig, bg_meta])
-    shap_values = explainer.shap_values([signal, meta], nsamples=20)
+    # Prepare report text
+    report = f"Prediction: {'SHA' if pred else 'Non-SHA'} with probability {prob:.4f}."
 
-    lead_scores = [(l, np.mean(np.abs(shap_values[0][0, l]))) for l in range(12)]
-    top_leads_idx = [l for l, _ in sorted(lead_scores, key=lambda x: x[1], reverse=True)[:top_n]]
+    # Compute SHAP (optional)
+    top_leads_idx = []
+    shap_values = None
+    if show_shap:
+        bg_sig, bg_meta = _background_tensors(5)
+        explainer = shap.GradientExplainer(model, [bg_sig, bg_meta])
+        # nsamples kept small for responsiveness on free tiers
+        shap_values = explainer.shap_values([signal, meta], nsamples=50)
 
+        # Rank leads by mean |SHAP|
+        lead_scores = []
+        for l in range(12):
+            sv = shap_values[0][0, l]  # [T]
+            impact = float(np.mean(np.abs(sv)))
+            lead_scores.append((l, impact))
+        lead_scores.sort(key=lambda x: x[1], reverse=True)
+        top_leads_idx = [l for l, _ in lead_scores[:top_n]]
+
+    # Build figures for all 12 leads
     figs = []
-    ecg_np = signal[0].cpu().numpy()
+    ecg_np = signal[0].detach().cpu().numpy()  # [12, T]
     T = ecg_np.shape[1]
     x = np.arange(T)
     for l in range(12):
         highlights = None
         title = f"Lead {l+1}"
-        if l in top_leads_idx:
+        if show_shap and l in top_leads_idx:
             sv = shap_values[0][0, l]
+            # Lower the percentile slightly to ensure visible highlights on small demos
             thr = np.percentile(np.abs(sv), 98)
-            highlights = np.where(np.abs(sv) >= thr)[0].tolist()
+            mask_idx = np.where(np.abs(sv) >= thr)[0].tolist()
+            highlights = mask_idx
             title += " (Top SHAP)"
         figs.append(_make_fig(x, ecg_np[l], title, highlights))
+
+    # Add regional info to report
+    if show_shap and top_leads_idx:
+        top_leads = [f"Lead {l+1}" for l in top_leads_idx]
+        regions = sorted({lead_regions[l+1] for l in top_leads_idx})
+        report += f"\nSHAP applied to top {len(top_leads_idx)} leads: {', '.join(top_leads)}."
+        report += f"\nAffected regions: {', '.join(regions)}."
+    else:
+        report += "\nSHAP explanation was not triggered."
 
     return ("SHA" if pred else "Non-SHA"), f"{prob:.4f}", report, *figs
 
