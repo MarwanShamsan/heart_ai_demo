@@ -64,6 +64,8 @@ model.load_state_dict(torch.load(model_path, map_location=device))
 model.eval()
 
 signals = np.load(signals_path)
+signals = signals.astype(np.float32, copy=False)  # <-- add this line
+
 metadata_df = pd.read_csv(metadata_path)
 metadata = metadata_df[["age", "sex", "height", "weight"]].values
 labels = metadata_df["sha_label"].values.astype(int)
@@ -96,25 +98,61 @@ def _background_tensors(k: int = 3):
     return bg_sig, bg_meta
 
 def _make_fig(x, y, title, highlights=None):
+    # ---- sanitize data so Plotly always has something to draw ----
+    y = np.asarray(y).astype(float).ravel()
+    if y.size == 0 or not np.isfinite(y).any():
+        # fallback: a short flat line so the panel is never empty
+        y = np.zeros(50, dtype=float)
+        x = np.arange(y.size)
+    else:
+        # if x wasn't provided correctly, rebuild it
+        if x is None or len(x) != len(y):
+            x = np.arange(len(y))
+        # replace NaNs/infs with zeros
+        y = np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0)
+
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=x, y=y, mode="lines", name=title, line=dict(color="blue")))
 
-    # highlight SHAP regions
+    # SHAP highlights (if any)
     if highlights:
         for i in highlights:
             fig.add_vrect(x0=i, x1=i + 1,
                           fillcolor="rgba(255,0,0,0.6)",
                           opacity=0.8, line_width=0)
 
-    # auto-scale each lead individually so even tiny variations are visible
+    # autoscale so tiny amplitudes are visible
+    ymin = float(np.min(y)) if y.size else -1.0
+    ymax = float(np.max(y)) if y.size else 1.0
+    if ymin == ymax:  # avoid flat range
+        ymin -= 1.0
+        ymax += 1.0
+
     fig.update_layout(
         title=title,
         xaxis_title="Time",
         yaxis_title="Amplitude",
         height=300,
-        yaxis=dict(autorange=True)  # 👈 this is the key fix
+        yaxis=dict(range=[ymin, ymax], autorange=True)
     )
     return fig
+
+
+
+# -------------------------------
+# Debug: prove Plotly can draw
+# -------------------------------
+def _debug_plot_one():
+    y = np.sin(np.linspace(0, 20*np.pi, 1000)).astype(np.float32) * 0.2
+    x = np.arange(y.size, dtype=int)
+    return _make_fig(x, y, "Debug Sine")
+
+# Call it once at import to verify Plotly renders:
+try:
+    _ = _debug_plot_one()
+    print("✅ Plotly debug figure created successfully.")
+except Exception as e:
+    print("❌ Plotly debug failed:", e)
 
 
 # -------------------------------
@@ -130,23 +168,25 @@ def explain_all_leads(index, top_n):
         empty = tuple(_make_fig([], [], f"Lead {i+1}") for i in range(12))
         return "Invalid", "N/A", f"Index must be 0–{N-1}; Top-N 1–5.", *empty
 
+    # Build tensors
     signal = torch.tensor(signals[index], dtype=torch.float32).unsqueeze(0).to(device)
-    meta = torch.tensor(metadata[index], dtype=torch.float32).unsqueeze(0).to(device)
+    meta   = torch.tensor(metadata[index], dtype=torch.float32).unsqueeze(0).to(device)
     true_label = int(labels[index])
 
     # Debug print to verify signal data
-    print(f"🩺 DEBUG Patient {index}: signal shape {signal.shape}, min={signal.min().item():.3f}, max={signal.max().item():.3f}")
+    print(f"🩺 DEBUG Patient {index}: signal shape {signal.shape}, "
+          f"min={signal.min().item():.3f}, max={signal.max().item():.3f}")
 
+    # Predict
     with torch.no_grad():
         prob = float(model(signal, meta).squeeze().item())
         pred = 1 if prob >= 0.5 else 0
 
     report = f"Prediction: {'SHA' if pred else 'Non-SHA'} (prob={prob:.4f})"
 
+    # SHAP (optional)
     show_shap = (true_label == 1 and prob > 0.5) or (true_label == 0 and prob >= 0.7)
-    top_leads_idx = []
-    shap_values = None
-
+    top_leads_idx, shap_values = [], None
     if show_shap:
         bg_sig, bg_meta = _background_tensors(5)
         explainer = shap.GradientExplainer(model, [bg_sig, bg_meta])
@@ -155,25 +195,37 @@ def explain_all_leads(index, top_n):
         lead_scores.sort(key=lambda x: x[1], reverse=True)
         top_leads_idx = [l for l, _ in lead_scores[:top_n]]
 
-    # Plot ECG leads
+    # ---- build figures for all 12 leads (robust) ----
     figs = []
-    ecg_np = signal[0].cpu().numpy()
-    ecg_np = (ecg_np - ecg_np.mean(axis=1, keepdims=True)) / (ecg_np.std(axis=1, keepdims=True) + 1e-6)
-    ecg_np *= 2.5 # [12, T]
-    T = ecg_np.shape[1]
-    x = np.arange(T)
-    print(f"📊 Plotting {T} samples per lead.")
+    ecg_np = signal[0].cpu().numpy()  # [12, T]
+
+    # normalize for visibility but keep it numerically safe
+    mean = ecg_np.mean(axis=1, keepdims=True)
+    std  = ecg_np.std(axis=1, keepdims=True)
+    std  = np.where(std < 1e-8, 1.0, std)  # avoid divide-by-0 -> NaNs
+    ecg_vis = (ecg_np - mean) / std
+    ecg_vis = np.nan_to_num(ecg_vis, nan=0.0, posinf=0.0, neginf=0.0)
+    ecg_vis *= 2.5  # visual amplification
+
+    print("Lead 1 raw min/max:", float(ecg_np[0].min()), float(ecg_np[0].max()))
+    print("Lead 1 vis first 12:", ecg_vis[0, :12])
+
+    T = ecg_vis.shape[1]
+    x = np.arange(T, dtype=int)
+    print(f"📊 Plotting {T} samples per lead. y-range lead-1: "
+          f"[{ecg_vis[0].min():.3f}, {ecg_vis[0].max():.3f}]")
 
     for l in range(12):
         highlights = None
         title = f"Lead {l+1}"
         if show_shap and l in top_leads_idx:
             sv = shap_values[0][0, l]
+            sv = np.nan_to_num(sv, nan=0.0, posinf=0.0, neginf=0.0)
             thr = np.percentile(np.abs(sv), 98)
             mask_idx = np.where(np.abs(sv) >= thr)[0].tolist()
             highlights = mask_idx
             title += " (Top SHAP)"
-        figs.append(_make_fig(x, ecg_np[l], title, highlights))
+        figs.append(_make_fig(x, ecg_vis[l], title, highlights))
 
     if show_shap and top_leads_idx:
         top_leads = [f"Lead {l+1}" for l in top_leads_idx]
