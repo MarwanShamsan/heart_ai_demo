@@ -98,11 +98,24 @@ def _background_tensors(k: int = 3):
 def _make_fig(x, y, title, highlights=None):
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=x, y=y, mode="lines", name=title, line=dict(color="blue")))
+
+    # highlight SHAP regions
     if highlights:
         for i in highlights:
-            fig.add_vrect(x0=i, x1=i+1, fillcolor="rgba(255,0,0,0.6)", opacity=0.8, line_width=0)
-    fig.update_layout(title=title, xaxis_title="Time", yaxis_title="Amplitude", height=300)
+            fig.add_vrect(x0=i, x1=i + 1,
+                          fillcolor="rgba(255,0,0,0.6)",
+                          opacity=0.8, line_width=0)
+
+    # auto-scale each lead individually so even tiny variations are visible
+    fig.update_layout(
+        title=title,
+        xaxis_title="Time",
+        yaxis_title="Amplitude",
+        height=300,
+        yaxis=dict(autorange=True)  # 👈 this is the key fix
+    )
     return fig
+
 
 # -------------------------------
 # Inference & SHAP
@@ -144,7 +157,9 @@ def explain_all_leads(index, top_n):
 
     # Plot ECG leads
     figs = []
-    ecg_np = signal[0].cpu().numpy()  # [12, T]
+    ecg_np = signal[0].cpu().numpy()
+    ecg_np = (ecg_np - ecg_np.mean(axis=1, keepdims=True)) / (ecg_np.std(axis=1, keepdims=True) + 1e-6)
+    ecg_np *= 2.5 # [12, T]
     T = ecg_np.shape[1]
     x = np.arange(T)
     print(f"📊 Plotting {T} samples per lead.")
