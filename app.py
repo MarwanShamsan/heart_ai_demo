@@ -236,7 +236,7 @@ def explain_all_leads(index, top_n):
 
     if show_shap and top_leads_idx:
         top_leads = [f"Lead {l+1}" for l in top_leads_idx]
-        regions = sorted({lead_regions[l+1] for l in top_leads_idx])
+        regions = sorted({lead_regions[l+1] for l in top_leads_idx})
         report += f"\nSHAP applied to top {len(top_leads_idx)} leads: {', '.join(top_leads)}."
         report += f"\nAffected regions: {', '.join(regions)}."
     else:
