@@ -30,6 +30,21 @@ def listify(p=None, q=None):
     return p
 
 
+def bn_drop_lin(n_in, n_out, bn=True, p=0., actn=None):
+    "BatchNorm1d -> Dropout -> Linear -> Activation"
+    layers = []
+    if bn:
+        layers.append(nn.BatchNorm1d(n_in))
+    if p != 0:
+        layers.append(nn.Dropout(p))
+    layers.append(nn.Linear(n_in, n_out))
+    if actn is not None:
+        layers.append(actn)
+    return layers
+
+
+
+
 
 def _conv1d(in_planes,out_planes,kernel_size=3, stride=1, dilation=1, act="relu", bn=True, drop_p=0):
     lst=[]
