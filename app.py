@@ -17,7 +17,6 @@ APP_DESC = """
 An interactive deep learning demo that detects SHA patterns from ECG signals.
 Explore how a multimodal ResNet1D model combines signal and metadata inputs to
 make predictions, with SHAP highlighting the most influential ECG regions.
-
 👤 **Created by Marwan Shamsan**
 """
 
@@ -60,22 +59,24 @@ model_path = os.path.join(BASE_DIR, "weights", "best_model_weights.pth")
 signals_path = os.path.join(BASE_DIR, "data", "processed_signals_demo.npy")
 metadata_path = os.path.join(BASE_DIR, "data", "metadata_with_sha_label_demo.csv")
 
-# Load model + data
 model = MultimodalResNet1D_18(metadata_input_dim=4).to(device)
 model.load_state_dict(torch.load(model_path, map_location=device))
 model.eval()
 
-signals = np.load(signals_path)  # fully load array into memory
+signals = np.load(signals_path)
 metadata_df = pd.read_csv(metadata_path)
 metadata = metadata_df[["age", "sex", "height", "weight"]].values
 labels = metadata_df["sha_label"].values.astype(int)
 N = signals.shape[0]
 
-# Check shape orientation
-# Expect (N, 12, 5000)
+# -------------------------------
+# Debug signal structure
+# -------------------------------
+print(f"✅ Loaded signals shape: {signals.shape}")
 if signals.shape[1] != 12:
-    print(f"⚠️ Detected shape {signals.shape}, transposing to (N, 12, 5000)...")
+    print(f"⚠️ Detected wrong orientation, transposing from {signals.shape} to (N,12,5000)...")
     signals = np.transpose(signals, (0, 2, 1))
+print(f"✅ Final signal shape after check: {signals.shape}")
 
 # -------------------------------
 # SHAP Utilities
@@ -89,14 +90,12 @@ lead_regions = {
 
 @lru_cache(maxsize=1)
 def _background_tensors(k: int = 3):
-    """Small cached background for SHAP (optimized for CPU)."""
     k = min(k, max(1, N))
     bg_sig = torch.tensor(signals[:k], dtype=torch.float32).to(device)
     bg_meta = torch.tensor(metadata[:k], dtype=torch.float32).to(device)
     return bg_sig, bg_meta
 
 def _make_fig(x, y, title, highlights=None):
-    """Generate a Plotly ECG plot with optional SHAP highlights."""
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=x, y=y, mode="lines", name=title, line=dict(color="blue")))
     if highlights:
@@ -109,7 +108,6 @@ def _make_fig(x, y, title, highlights=None):
 # Inference & SHAP
 # -------------------------------
 def explain_all_leads(index, top_n):
-    # Validate inputs
     try:
         index = int(index)
         top_n = int(top_n)
@@ -119,37 +117,38 @@ def explain_all_leads(index, top_n):
         empty = tuple(_make_fig([], [], f"Lead {i+1}") for i in range(12))
         return "Invalid", "N/A", f"Index must be 0–{N-1}; Top-N 1–5.", *empty
 
-    # Build tensors
-    signal = torch.tensor(signals[index], dtype=torch.float32).unsqueeze(0).to(device)  # [1,12,5000]
+    signal = torch.tensor(signals[index], dtype=torch.float32).unsqueeze(0).to(device)
     meta = torch.tensor(metadata[index], dtype=torch.float32).unsqueeze(0).to(device)
     true_label = int(labels[index])
 
-    # Predict
+    # Debug print to verify signal data
+    print(f"🩺 DEBUG Patient {index}: signal shape {signal.shape}, min={signal.min().item():.3f}, max={signal.max().item():.3f}")
+
     with torch.no_grad():
         prob = float(model(signal, meta).squeeze().item())
         pred = 1 if prob >= 0.5 else 0
 
     report = f"Prediction: {'SHA' if pred else 'Non-SHA'} (prob={prob:.4f})"
 
-    # SHAP computation (only if confident)
     show_shap = (true_label == 1 and prob > 0.5) or (true_label == 0 and prob >= 0.7)
     top_leads_idx = []
     shap_values = None
+
     if show_shap:
         bg_sig, bg_meta = _background_tensors(5)
         explainer = shap.GradientExplainer(model, [bg_sig, bg_meta])
         shap_values = explainer.shap_values([signal, meta], nsamples=50)
-
-        # Rank leads by SHAP impact
         lead_scores = [(l, np.mean(np.abs(shap_values[0][0, l]))) for l in range(12)]
         lead_scores.sort(key=lambda x: x[1], reverse=True)
         top_leads_idx = [l for l, _ in lead_scores[:top_n]]
 
-    # Plot signals
+    # Plot ECG leads
     figs = []
-    ecg_np = signal[0].detach().cpu().numpy()  # [12, T]
+    ecg_np = signal[0].cpu().numpy()  # [12, T]
     T = ecg_np.shape[1]
     x = np.arange(T)
+    print(f"📊 Plotting {T} samples per lead.")
+
     for l in range(12):
         highlights = None
         title = f"Lead {l+1}"
@@ -161,7 +160,6 @@ def explain_all_leads(index, top_n):
             title += " (Top SHAP)"
         figs.append(_make_fig(x, ecg_np[l], title, highlights))
 
-    # Add SHAP summary text
     if show_shap and top_leads_idx:
         top_leads = [f"Lead {l+1}" for l in top_leads_idx]
         regions = sorted({lead_regions[l+1] for l in top_leads_idx})
