@@ -5,6 +5,8 @@ import math
 
 from fastai.layers import *
 from fastai.torch_core import *
+from typing import Optional, Collection
+
 
 
 ##############################################################################################################################################
