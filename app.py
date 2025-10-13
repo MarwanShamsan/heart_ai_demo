@@ -63,8 +63,8 @@ model = MultimodalResNet1D_18(metadata_input_dim=4).to(device)
 model.load_state_dict(torch.load(model_path, map_location=device))
 model.eval()
 
-signals = np.load(signals_path)
-signals = signals.astype(np.float32, copy=False)  # <-- add this line
+signals = np.load(signals_path).astype(np.float32)
+
 
 metadata_df = pd.read_csv(metadata_path)
 metadata = metadata_df[["age", "sex", "height", "weight"]].values
