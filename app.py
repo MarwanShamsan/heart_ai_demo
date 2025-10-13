@@ -251,7 +251,8 @@ demo = gr.Interface(
         gr.Label(label="Prediction"),
         gr.Textbox(label="SHA Probability"),
         gr.Textbox(label="Explanation Summary", lines=4),
-        *[gr.Plot(label=f"Lead {i+1}") for i in range(12)],
+        *[gr.Plotly(label=f"Lead {i+1}") for i in range(12)],
+
     ],
     title=APP_TITLE,
     description=APP_DESC,
